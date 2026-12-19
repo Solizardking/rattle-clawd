@@ -1,0 +1,18 @@
+Votor Slice 1 fixtures — manifest
+
+Generator:  tests/gen_votor_expected.py (independent Python
+            implementation of the Alpenglow White Paper v1.1
+            definitions; asserts the hand-computed boundary
+            expectations in its CASES table before emitting)
+Spec pins:  Alpenglow White Paper v1.1 (2025-07-22), Table 6,
+            Definitions 12-16, Definition 18, Algorithms 1-2;
+            corroborated by SIMD-0326 @ ae7b00f
+Cases:      55 boundary cases, total stake 100, every threshold
+            at and one below it
+Regenerate: python3 tests/gen_votor_expected.py
+Check:      python3 tests/gen_votor_expected.py --check
+            (read-only; exit 0 match, 1 mismatch, 2 error)
+Files:      votor_vectors.txt — canonical case table (generated)
+            README.md — provenance and claim ceiling
+            SHA256SUMS — sha256 of the two files above
+            MANIFEST.txt — this file
