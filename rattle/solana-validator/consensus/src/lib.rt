@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Votor vote decisions (Alpenglow White Paper v1.1). Aggregated stake
+// sums are supplied by the host's Pool, deduplicated per Definition 12
+// and pre-scaled so cross-multiplied products stay far below 2^64
+// (caller obligation, as documented for the Lean client's Tower code).
+// No clocks, network, signing or broadcasts: pure predicates only.
+//
+// The `ensures` clauses below are contract candidates pending the
+// native Rattle build: their notation follows the solanaos slices'
+// surface style (u64 values appear in clauses as natural numbers), and
+// no native check of these clauses has run yet. Thresholds are the
+// white paper's NON-STRICT conditions (Table 6: Σ ≥ 60% / ≥ 80%).
+// Do not "fix" them to Tower's strict >.
+
+#[total]
+pub fn stake_at_least(part: u64, total: u64, num: u64, den: u64) -> bool
+    ensures exact { result ≡ true ↔ part * den ≥ num * total }
+{
+    part * den >= num * total
+}
+
+// -- Table 6 certificates -------------------------------------------------
+
+#[total]
+pub fn notar_certified(notar: u64, total: u64) -> bool
+    ensures threshold_60 { result ≡ stake_at_least(notar, total, 3, 5) }
+{
+    stake_at_least(notar, total, 3, 5)
+}
+
+#[total]
+pub fn fast_finalized(notar: u64, total: u64) -> bool
+    ensures threshold_80 { result ≡ stake_at_least(notar, total, 4, 5) }
+{
+    stake_at_least(notar, total, 4, 5)
+}
+
+#[total]
+pub fn notar_fallback_certified(notar_or_fallback: u64, total: u64) -> bool
+    ensures threshold_60 { result ≡ stake_at_least(notar_or_fallback, total, 3, 5) }
+{
+    stake_at_least(notar_or_fallback, total, 3, 5)
+}
+
+#[total]
+pub fn skip_certified(skip_union: u64, total: u64) -> bool
+    ensures threshold_60 { result ≡ stake_at_least(skip_union, total, 3, 5) }
+{
+    stake_at_least(skip_union, total, 3, 5)
+}
+
+#[total]
+pub fn finalization_certified(final_votes: u64, total: u64) -> bool
+    ensures threshold_60 { result ≡ stake_at_least(final_votes, total, 3, 5) }
+{
+    stake_at_least(final_votes, total, 3, 5)
+}
+
+// -- Definition 14 finalization -------------------------------------------
+
+#[total]
+pub fn slot_finalized(fast_fin: bool, notarized: bool, final_cert: bool) -> bool
+    ensures fast_path { fast_fin ≡ true → result ≡ true }
+    ensures slow_path { notarized ≡ true → final_cert ≡ true → result ≡ true }
+    ensures no_other_path { fast_fin ≡ false → notarized ≡ false → result ≡ false }
+{
+    if fast_fin {
+        true
+    } else if notarized {
+        final_cert
+    } else {
+        false
+    }
+}
+
+// -- Definitions 15 and 16 Pool events -------------------------------------
+
+#[total]
+pub fn parent_ready(window_start: bool, parent_cert: bool, gaps_skipped: bool) -> bool
+    ensures all_three { result ≡ true ↔ window_start ≡ true ∧ parent_cert ≡ true ∧ gaps_skipped ≡ true }
+{
+    if window_start {
+        if parent_cert {
+            gaps_skipped
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+#[total]
+pub fn safe_to_notar(voted: bool, voted_notar_b: bool, notar_b: u64, skip_s: u64, total: u64) -> bool
+    ensures needs_prior_vote { voted ≡ false → result ≡ false }
+    ensures not_for_own_block { voted_notar_b ≡ true → result ≡ false }
+    ensures strong_notar { voted ≡ true → voted_notar_b ≡ false → stake_at_least(notar_b, total, 2, 5) ≡ true → result ≡ true }
+    ensures weak_notar { voted ≡ true → voted_notar_b ≡ false → stake_at_least(skip_s + notar_b, total, 3, 5) ≡ true → stake_at_least(notar_b, total, 1, 5) ≡ true → result ≡ true }
+{
+    if !voted {
+        false
+    } else if voted_notar_b {
+        false
+    } else if stake_at_least(notar_b, total, 2, 5) {
+        true
+    } else if stake_at_least(skip_s + notar_b, total, 3, 5) {
+        stake_at_least(notar_b, total, 1, 5)
+    } else {
+        false
+    }
+}
+
+#[total]
+pub fn safe_to_skip(voted: bool, voted_skip: bool, skip_s: u64, notar_others: u64, total: u64) -> bool
+    ensures needs_prior_vote { voted ≡ false → result ≡ false }
+    ensures not_for_own_skip { voted_skip ≡ true → result ≡ false }
+    ensures threshold_40 { voted ≡ true → voted_skip ≡ false → stake_at_least(skip_s + notar_others, total, 2, 5) ≡ true → result ≡ true }
+{
+    if !voted {
+        false
+    } else if voted_skip {
+        false
+    } else {
+        stake_at_least(skip_s + notar_others, total, 2, 5)
+    }
+}
+
+// -- Algorithm 2 eligibility ------------------------------------------------
+
+#[total]
+pub fn try_notar_eligible(voted: bool, first_slot: bool, parent_ready_flag: bool, parent_voted_notar_prev: bool) -> bool
+    ensures already_voted { voted ≡ true → result ≡ false }
+    ensures first_slot_path { voted ≡ false → first_slot ≡ true → result ≡ parent_ready_flag }
+    ensures later_slot_path { voted ≡ false → first_slot ≡ false → result ≡ parent_voted_notar_prev }
+{
+    if voted {
+        false
+    } else if first_slot {
+        parent_ready_flag
+    } else {
+        parent_voted_notar_prev
+    }
+}
+
+#[total]
+pub fn try_final_eligible(block_notarized: bool, voted_notar_b: bool, bad_window: bool) -> bool
+    ensures bad_window_blocks { bad_window ≡ true → result ≡ false }
+    ensures all_required { block_notarized ≡ true → voted_notar_b ≡ true → bad_window ≡ false → result ≡ true }
+{
+    if bad_window {
+        false
+    } else if block_notarized {
+        voted_notar_b
+    } else {
+        false
+    }
+}
